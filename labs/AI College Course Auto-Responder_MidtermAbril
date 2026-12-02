@@ -1,0 +1,328 @@
+{
+  "name": "AI College Course Auto-Responder.",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "oa-college-auto-responder",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "0eeddffe-f801-48ac-93e2-4fba2fe39462",
+      "name": "Webhook",
+      "webhookId": "93bd5909-a47d-49dc-9132-17dce7ee188c"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "\nYou are a college course support assistant.\n\nRead the student's question:\n\n{{ $json.body.message }}\n\nClassify it into exactly one category:\n- FAQ\n- Technical Support\n- Billing\n- Deadline Extension\n\nReturn only valid JSON in this format:\n\n{\n  \"category\": \"FAQ\",\n  \"confidence\": 0.95,\n  \"reasoning\": \"The student is asking a general course question.\"\n}\n",
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        224,
+        0
+      ],
+      "id": "d06d51d7-9428-435c-a590-196962a41069",
+      "name": "AI Question Classification"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        160,
+        208
+      ],
+      "id": "e3248a97-5548-46b3-8b7b-d60e271d1ca3",
+      "name": "OpenRouter Chat Model",
+      "credentials": {
+        "openRouterApi": {
+          "id": "9x8LBxceFqyBKKOQ",
+          "name": "OpenRouter account 5"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst kb = [\n  \"Course information is on Canvas.\",\n  \"Submit assignments through Canvas.\",\n  \"Check the syllabus for grade weights.\",\n  \"Check the syllabus for attendance rules.\",\n  \"Refresh Canvas if you have technical problems.\",\n  \"Find Zoom links on Canvas.\",\n  \"Contact the billing office for tuition questions.\",\n  \"Ask your instructor for deadline extensions.\",\n  \"Find the syllabus on Canvas.\",\n  \"Contact your instructor through Canvas.\"\n];\n\nreturn [{\n  json: {\n    knowledgeBase: kb\n  }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        592,
+        0
+      ],
+      "id": "d1da7fe2-1219-4b23-89c4-337a77182906",
+      "name": "College Course Knowledge Base"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=\nYou are a helpful college course support assistant.\n\nThe student's question is:\n{{ $(\"Webhook\").first().json.body.message }}\n\nHere is the college knowledge base:\n{{ JSON.stringify($json.knowledgeBase) }}\n\nWrite a polite and professional answer using the knowledge base.\n\nRules:\n- Keep the answer clear and easy to understand.\n- Do not invent college policies or deadlines.\n- If the knowledge base does not contain the answer, explain that a human support agent should help.\n- Keep the answer concise.\n",
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        816,
+        0
+      ],
+      "id": "ffc10a21-15a6-4fe0-bf89-9922eb36739f",
+      "name": "AI Response Generation"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        752,
+        208
+      ],
+      "id": "3abd49e0-53ce-4adc-88e8-5b7256e25186",
+      "name": "OpenRouter Chat Model1",
+      "credentials": {
+        "openRouterApi": {
+          "id": "9x8LBxceFqyBKKOQ",
+          "name": "OpenRouter account 5"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "value": "2kOU2ZWhN8hNQnFo",
+          "mode": "list",
+          "cachedResultName": "College_AutoResponder_Logs",
+          "cachedResultUrl": "/projects/8f2Pu1xj6FMJP7SJ/datatables/2kOU2ZWhN8hNQnFo"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $now.toISO() }}",
+            "sender": "={{ $(\"Webhook\").first().json.body.sender }}",
+            "subject": "={{ $(\"Webhook\").first().json.body.subject }}",
+            "original_message": "={{ $(\"Webhook\").first().json.body.message }}",
+            "category": "={{ $(\"AI Question Classification\").first().json.text }}",
+            "generated_response": "={{ $(\"AI Response Generation\").first().json.text }}",
+            "delivery_status": "Generated"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "timestamp",
+              "displayName": "timestamp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "sender",
+              "displayName": "sender",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "subject",
+              "displayName": "subject",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "original_message",
+              "displayName": "original_message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "category",
+              "displayName": "category",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "confidence",
+              "displayName": "confidence",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "generated_response",
+              "displayName": "generated_response",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "delivery_status",
+              "displayName": "delivery_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1184,
+        0
+      ],
+      "id": "ba63b267-ba23-45fc-91b9-46be775e0091",
+      "name": "Log Student Interaction"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "\n{\n  \"status\": \"success\",\n  \"student_response\": \"{{ $('AI Response Generation').first().json.text }}\"\n}\n",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1408,
+        0
+      ],
+      "id": "7f51cc9f-64af-4e37-97c0-96bcc4caf816",
+      "name": "Send Student Response"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "AI Question Classification",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenRouter Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Question Classification",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Question Classification": {
+      "main": [
+        [
+          {
+            "node": "College Course Knowledge Base",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "College Course Knowledge Base": {
+      "main": [
+        [
+          {
+            "node": "AI Response Generation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenRouter Chat Model1": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Response Generation",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Response Generation": {
+      "main": [
+        [
+          {
+            "node": "Log Student Interaction",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Student Interaction": {
+      "main": [
+        [
+          {
+            "node": "Send Student Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "e9b5fc2f-62c1-4fb7-bc8f-e98a4880e236",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "74ee99bc740c6dac711ced63f616b978808d56ad1bdf9d964ab20472df081c38"
+  },
+  "nodeGroups": [],
+  "id": "LKCWGrOzPfkVaLHu",
+  "tags": []
+}
