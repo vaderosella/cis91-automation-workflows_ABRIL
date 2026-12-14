@@ -1,0 +1,53 @@
+FhishGuard – Project Documentation
+
+1. Project Name and Description
+
+FhishGuard – AI-Assisted Phishing Awareness Scanner
+
+FhishGuard is an automated phishing-awareness system built with n8n that evaluates submitted website URLs for potential warning signs. It gathers basic domain information, calculates a risk score, uses AI to explain possible concerns, and sends medium- and high-risk results through a human review process. The system is designed to support informed decisions rather than guarantee whether a website is safe or malicious.
+
+2. Setup Instructions
+
+Required Accounts and Credentials
+
+n8n: A self-hosted n8n instance (this project was built using n8n 2.45.0).
+Google DNS API: No account or API key is required.
+RDAP Lookup: No account or API key is required.
+AI provider: An account and API credentials for the AI model provider connected to the n8n Chat Model node.
+n8n Data Tables: Used to store scan results and execution logs. No external spreadsheet account is required.
+Importing the Workflows
+
+Open your n8n instance.
+Navigate to Workflows.
+Select the option to import a workflow from a file.
+Import each exported FhishGuard workflow JSON file.
+Import the main scanner workflow and its supporting sub-workflows.
+Open the AI Chat Model node and configure your AI provider credentials.
+Verify that the Execute Sub-workflow nodes reference the correct imported workflows.
+Confirm that the required Data Tables exist and that their column names match the workflow mappings.
+Save and activate the main workflow.
+Important: Credentials are not included in exported workflow JSON files. Configure your own credentials in n8n after importing.
+
+Required Workflows
+
+FhishGuard - Main Scanner
+FhishGuard - AI Analysis
+FhishGuard - Human Review (if maintained as a separate workflow)
+FhishGuard - Error Handler
+3. How to Trigger a Test Run
+
+Open the FhishGuard - Main Scanner workflow.
+Make sure the Form Trigger is configured and the workflow is saved and active if required by your form setup.
+Open the form’s test or production URL.
+Enter a website URL to evaluate.
+Select any warning signs that apply.
+Add an optional description explaining why the website seems suspicious.
+Submit the form.
+Allow the workflow to validate the URL, retrieve domain information, calculate a risk score, and generate an AI explanation.
+If the result requires review, complete the human review form by selecting Approve or Reject and optionally adding comments.
+Check the FhishGuard Data Tables to confirm that the scan result and execution log were saved.
+Suggested Test
+
+Use https://example.com as a basic test URL. You can select warning signs in the form to test how the risk-scoring and review branches behave.
+
+Expected result: The workflow should process the submission, produce a risk assessment and AI explanation, and save the result. Whether human review is requested depends on the configured risk score.
