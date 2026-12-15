@@ -1,0 +1,880 @@
+{
+  "name": "FhishGuard - Main Scanner",
+  "nodes": [
+    {
+      "parameters": {
+        "formTitle": "FhishGuard - Phishing Scanner",
+        "formDescription": "Submit a website URL to check for potential phishing warning signs.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Website URL",
+              "fieldName": "submitted_url"
+            },
+            {
+              "fieldLabel": "Warning Signs",
+              "fieldType": "checkbox",
+              "fieldName": "Warning_Signs",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Unusual Website Address"
+                  },
+                  {
+                    "option": "Urgent or threatening language "
+                  },
+                  {
+                    "option": "Requests personal information"
+                  },
+                  {
+                    "option": "Suspicious Sender"
+                  },
+                  {
+                    "option": "Unexpected attachment"
+                  }
+                ]
+              }
+            },
+            {
+              "fieldLabel": "Description",
+              "fieldName": "Description"
+            }
+          ]
+        },
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [
+        0,
+        0
+      ],
+      "id": "7fec4765-bc81-4fd3-9f00-a2f8b3969cc8",
+      "name": "On form submission",
+      "webhookId": "0c74c430-d2c3-431f-8c19-816b7a297bdb"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nif (items.length === 0) {\n  throw new Error('No form submission received. Submit the form first.');\n}\n\nconst input = items[0].json;\n\nconst raw = String(\n  input.submitted_url ??\n  input.url ??\n  input['Website URL'] ??\n  ''\n).trim();\n\nif (!raw) {\n  throw new Error('The website URL field is empty.');\n}\n\n// Add https:// if the user did not enter a protocol\nconst normalized = /^https?:\\/\\//i.test(raw)\n  ? raw\n  : 'https://' + raw;\n\n// Extract the hostname without using the URL constructor\nconst match = normalized.match(\n  /^https?:\\/\\/(\\[[^\\]]+\\]|[^:/?#]+)(?::\\d+)?(?:[/?#]|$)/i\n);\n\nif (!match) {\n  throw new Error('Could not extract a domain from: ' + raw);\n}\n\nconst domain = match[1]\n  .replace(/^\\[|\\]$/g, '')\n  .toLowerCase();\n\n// Basic hostname validation\nif (\n  !domain ||\n  (!domain.includes('.') && !/^\\d{1,3}(\\.\\d{1,3}){3}$/.test(domain)) ||\n  !/^[a-z0-9.-]+$/i.test(domain)\n) {\n  throw new Error('Invalid domain: ' + domain);\n}\n\nconst warningSigns = input.Warning_Signs || [];\n\nreturn [{\n  json: {\n    submitted_url: normalized,\n    domain: domain,\n    warning_signs: Array.isArray(warningSigns)\n      ? warningSigns\n      : [warningSigns],\n    reason: input.Description || '',\n    scan_id: 'FH-' + $execution.id,\n    submitted_at: input.Submitted_At || new Date().toISOString(),\n    has_punycode: domain.includes('xn--'),\n    has_ip_address: /^\\d{1,3}(\\.\\d{1,3}){3}$/.test(domain),\n    url_length: normalized.length\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        192,
+        48
+      ],
+      "id": "ed6a76fe-80b7-47be-890a-60b38ba8b5eb",
+      "name": "Validate & Extract Domain"
+    },
+    {
+      "parameters": {
+        "url": "https://dns.google/resolve",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "=name",
+              "value": "={{$('Validate & Extract Domain').first().json.domain}}"
+            },
+            {
+              "name": "type",
+              "value": "A"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        448,
+        0
+      ],
+      "id": "b4b3e032-19da-40dd-b2ef-182e92652db3",
+      "name": "Cloudflare DNS"
+    },
+    {
+      "parameters": {
+        "jsCode": "const original = $('Validate & Extract Domain').first().json;\nconst dns = $('Cloudflare DNS').first().json;\nconst rdap = $('RDAP Lookup').first().json;\n\nconst events = Array.isArray(rdap.events)\n  ? rdap.events\n  : [];\n\nconst registration = events.find(\n  event => event.eventAction === 'registration'\n);\n\nreturn [{\n  json: {\n    ...original,\n    dns_status: dns.Status ?? null,\n    dns_answers: (dns.Answer || []).map(a => a.data),\n    rdap_domain: rdap.ldhName || null,\n    registration_date: registration?.eventDate || null,\n    evidence_available: Boolean(\n      dns.Status !== undefined || rdap.ldhName\n    )\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        864,
+        0
+      ],
+      "id": "73ec5edd-9735-4afb-942c-e9bf90156725",
+      "name": "Combine Evidence"
+    },
+    {
+      "parameters": {
+        "url": "=https://rdap.org/domain/{{ $('Validate & Extract Domain').first().json.domain }}",
+        "options": {
+          "redirect": {
+            "redirect": {}
+          },
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        672,
+        0
+      ],
+      "id": "f841a6c6-e9ec-43ab-82a6-3599f553f50e",
+      "name": "RDAP Lookup"
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\n\nlet score = 0;\nconst indicators = [];\n\nif (data.has_ip_address) {\n  score += 25;\n  indicators.push('URL uses an IP address.');\n}\n\nif (data.has_punycode) {\n  score += 20;\n  indicators.push('Domain uses punycode encoding.');\n}\n\nif (data.url_length > 100) {\n  score += 10;\n  indicators.push('URL is unusually long.');\n}\n\nconst signs = Array.isArray(data.warning_signs)\n  ? data.warning_signs\n  : [];\n\nif (signs.length > 0) {\n  score += Math.min(signs.length * 10, 30);\n  indicators.push(...signs);\n}\n\nif (data.registration_date) {\n  const age =\n    (Date.now() - new Date(data.registration_date).getTime())\n    / 86400000;\n\n  if (Number.isFinite(age) && age >= 0 && age < 30) {\n    score += 15;\n    indicators.push('Domain registration is less than 30 days old.');\n  }\n}\n\nscore = Math.min(score, 100);\n\nlet risk = 'Low';\n\nif (score >= 60) {\n  risk = 'High';\n} else if (score >= 30) {\n  risk = 'Medium';\n}\n\nreturn [{\n  json: {\n    ...data,\n    risk_score: score,\n    risk_level: risk,\n    indicators\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1088,
+        0
+      ],
+      "id": "43ee5cfa-e303-4cc0-a7b0-a05fbaca463f",
+      "name": "Risk Score"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "JBe2yRKCQL0jBX1n",
+          "mode": "list",
+          "cachedResultUrl": "/workflow/JBe2yRKCQL0jBX1n",
+          "cachedResultName": "FhishGuard - AI Analysis"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        1312,
+        0
+      ],
+      "id": "130405db-5668-4197-b06f-4d1975c22fce",
+      "name": "Call 'FhishGuard - AI Analysis'"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "5e5a6b1e-b7cd-4a3d-a5e6-193ab51d8e6e",
+              "leftValue": "={{ $json.risk_level }}",
+              "rightValue": "Low",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1536,
+        0
+      ],
+      "id": "c1b088e5-0a63-48e3-8c59-31cc28a0ffad",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "fccd3fe4-b9b5-431a-84ab-26b4a92a12d8",
+              "leftValue": "={{ $json['Review Decision'] }}",
+              "rightValue": "Approve",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1984,
+        -96
+      ],
+      "id": "fcf061ab-b3d8-40f7-be1c-ac63ee5e5eab",
+      "name": "If1"
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "completionTitle": "Review Completed",
+        "completionMessage": "The scan has been reviewed and approved",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        2208,
+        -176
+      ],
+      "id": "ceb9f30e-00c4-4249-81bf-8f8c5847d68c",
+      "name": "Form1",
+      "webhookId": "4fe9d894-41d4-4711-8766-a0724adc5eb3"
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "completionTitle": "Review Rejected",
+        "completionMessage": "The scan has been reviewed and rejected",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        2208,
+        0
+      ],
+      "id": "64f1a4e0-ac82-4426-980f-5f8dcc9c5dc1",
+      "name": "Form2",
+      "webhookId": "2f3e621f-160e-4e37-8f9d-e3b1711dac3f"
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "completionTitle": "Scan Completed",
+        "completionMessage": "Your scan is complete. No additional review was required",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        1760,
+        96
+      ],
+      "id": "fb3e8e0e-a551-40d7-b3d1-8e527671dcca",
+      "name": "Form3",
+      "webhookId": "4ae94368-8884-46a8-a8f4-da72b19bb995"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        1808,
+        352
+      ],
+      "id": "926e8357-da8c-47c6-a6e2-525a9bef2956",
+      "name": "Error Trigger"
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "value": "PEE6RAx6cgWbuxpx",
+          "mode": "list",
+          "cachedResultName": "FhishGuard_Scans2",
+          "cachedResultUrl": "/projects/8f2Pu1xj6FMJP7SJ/datatables/PEE6RAx6cgWbuxpx"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "scan_id": "={{ $('Risk Score').item.json.scan_id }}",
+            "submitted_url": "={{ $('Risk Score').item.json.submitted_url }}",
+            "domain": "={{ $('Risk Score').item.json.domain }}",
+            "risk_score": "={{ $('Risk Score').item.json.risk_score }}",
+            "indicators": "=",
+            "submiited_at": "={{ $('On form submission').item.json.submittedAt }}",
+            "ai_analysis": "={{ $json.text }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "scan_id",
+              "displayName": "scan_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "submitted_url",
+              "displayName": "submitted_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "domain",
+              "displayName": "domain",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "risk_score",
+              "displayName": "risk_score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "indicators",
+              "displayName": "indicators",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "ai_analysis",
+              "displayName": "ai_analysis",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "submiited_at",
+              "displayName": "submiited_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1392,
+        288
+      ],
+      "id": "572fb7f8-b993-4acc-9b2e-0812a3b4c496",
+      "name": "Save Initial Scan"
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "value": "VS8gxB198YfrRt2K",
+          "mode": "list",
+          "cachedResultName": "Fhishguard_Scan_Results",
+          "cachedResultUrl": "/projects/8f2Pu1xj6FMJP7SJ/datatables/VS8gxB198YfrRt2K"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "scan_id": "={{ $json.scan_id }}",
+            "domain": "={{ $('Risk Score').item.json.rdap_domain }}",
+            "risk_level": "={{ $('Risk Score').item.json.risk_level }}",
+            "risk_score": "={{ $('Risk Score').item.json.risk_score }}",
+            "review_status": "={{ $('Approve or Reject Review Decision').item.json['Review Decision'] }}",
+            "explanation": "={{ $('Approve or Reject Review Decision').item.json.review_comments }}",
+            "warning_signs": "={{ $('Combine Evidence').item.json.warning_signs[0] }}{{ $('Combine Evidence').item.json.warning_signs[1] }}{{ $('Combine Evidence').item.json.warning_signs[2] }}",
+            "submitted_url": "={{ $('Risk Score').item.json.submitted_url }}",
+            "created_at": "={{ $('Risk Score').item.json.submitted_at }}",
+            "safety_tips": "={{ $('If').item.json.ai_analysis }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "scan_id",
+              "displayName": "scan_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "submitted_url",
+              "displayName": "submitted_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "domain",
+              "displayName": "domain",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "risk_score",
+              "displayName": "risk_score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "risk_level",
+              "displayName": "risk_level",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "explanation",
+              "displayName": "explanation",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "warning_signs",
+              "displayName": "warning_signs",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "safety_tips",
+              "displayName": "safety_tips",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "review_status",
+              "displayName": "review_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2432,
+        -176
+      ],
+      "id": "7efcdaf4-cf72-42f9-a25e-bd1421ea7d41",
+      "name": "Document Approved Scan"
+    },
+    {
+      "parameters": {
+        "dataTableId": {
+          "__rl": true,
+          "value": "on5hJDApbIqiWGoU",
+          "mode": "list",
+          "cachedResultName": "Fhishguard_Execution_Logs",
+          "cachedResultUrl": "/projects/8f2Pu1xj6FMJP7SJ/datatables/on5hJDApbIqiWGoU"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "scan_id": "={{ $json.scan_id }}",
+            "status": "={{ $json.review_comments }}",
+            "created_at": "={{ $('Validate & Extract Domain').item.json.submitted_at }}",
+            "error_message": "Link is suspected of Phishing"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "scan_id",
+              "displayName": "scan_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "workflow_name",
+              "displayName": "workflow_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "event",
+              "displayName": "event",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "error_message",
+              "displayName": "error_message",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        2432,
+        0
+      ],
+      "id": "cf0977c8-c76d-49bc-98b4-bfaded9abc3f",
+      "name": "Document Rejected Scan"
+    },
+    {
+      "parameters": {
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Review Decision",
+              "fieldType": "radio",
+              "fieldName": "Review Decision",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Approve"
+                  },
+                  {
+                    "option": "Reject"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Reviewer Comments",
+              "fieldType": "textarea",
+              "fieldName": "review_comments"
+            },
+            {
+              "fieldType": "hiddenField",
+              "fieldName": "scan_id",
+              "fieldValue": "={{ $json.scan_id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        1760,
+        -96
+      ],
+      "id": "5963142e-2ee5-4bdc-b7c2-8a3779aac0cd",
+      "name": "Approve or Reject Review Decision",
+      "webhookId": "f4dcea30-2b36-49e2-a48e-09a670617d43"
+    },
+    {
+      "parameters": {
+        "jsCode": "throw new Error('FHISHGUARD TEST: Controlled error handler test');"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        416
+      ],
+      "id": "66158c67-cf92-4f99-92b1-2c7c2f0877ab",
+      "name": "Code in JavaScript"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "On form submission": {
+      "main": [
+        [
+          {
+            "node": "Validate & Extract Domain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate & Extract Domain": {
+      "main": [
+        [
+          {
+            "node": "Cloudflare DNS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cloudflare DNS": {
+      "main": [
+        [
+          {
+            "node": "RDAP Lookup",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RDAP Lookup": {
+      "main": [
+        [
+          {
+            "node": "Combine Evidence",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Combine Evidence": {
+      "main": [
+        [
+          {
+            "node": "Risk Score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Risk Score": {
+      "main": [
+        [
+          {
+            "node": "Call 'FhishGuard - AI Analysis'",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'FhishGuard - AI Analysis'": {
+      "main": [
+        [
+          {
+            "node": "Save Initial Scan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Approve or Reject Review Decision",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Form3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If1": {
+      "main": [
+        [
+          {
+            "node": "Form1",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Form2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Form1": {
+      "main": [
+        [
+          {
+            "node": "Document Approved Scan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Form2": {
+      "main": [
+        [
+          {
+            "node": "Document Rejected Scan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Initial Scan": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approve or Reject Review Decision": {
+      "main": [
+        [
+          {
+            "node": "If1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "0c53bd93-acfc-45ba-9f68-7922eb68f7d9",
+  "meta": {
+    "instanceId": "74ee99bc740c6dac711ced63f616b978808d56ad1bdf9d964ab20472df081c38"
+  },
+  "nodeGroups": [],
+  "id": "tEhy0XnrxWW5lOm7",
+  "tags": []
+}
